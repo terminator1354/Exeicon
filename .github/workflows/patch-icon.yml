@@ -45,80 +45,26 @@ jobs:
           Write-Host "EXE size: $((Get-Item $exePath).Length) bytes"
           Write-Host "ICO size: $((Get-Item $icoPath).Length) bytes"
 
-      - name: Download rcedit (both x64 and x86)
+      - name: Download rcedit
         shell: pwsh
         run: |
-          Write-Host "Downloading rcedit-x64.exe..."
-          Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile "rcedit-x64.exe" -UseBasicParsing
-          
           Write-Host "Downloading rcedit-x86.exe..."
           Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x86.exe" -OutFile "rcedit-x86.exe" -UseBasicParsing
-          
-          Write-Host "Both versions downloaded"
-
-      - name: Detect EXE architecture
-        id: detect_arch
-        shell: pwsh
-        run: |
-          $taskId = "${{ steps.get_task.outputs.TASK_ID }}"
-          $exePath = "tasks/$taskId/app.exe"
-          
-          # Читаем PE header для определения архитектуры
-          $stream = [System.IO.File]::OpenRead($exePath)
-          $reader = New-Object System.IO.BinaryReader($stream)
-          
-          # MZ header
-          $mz = $reader.ReadUInt16()
-          if ($mz -ne 0x5A4D) {
-            Write-Error "Not a valid PE file"
-            exit 1
-          }
-          
-          # PE offset
-          $stream.Seek(0x3C, [System.IO.SeekOrigin]::Begin) | Out-Null
-          $peOffset = $reader.ReadUInt32()
-          
-          # PE signature
-          $stream.Seek($peOffset, [System.IO.SeekOrigin]::Begin) | Out-Null
-          $peSig = $reader.ReadUInt32()
-          if ($peSig -ne 0x00004550) {
-            Write-Error "Invalid PE signature"
-            exit 1
-          }
-          
-          # Machine type
-          $machine = $reader.ReadUInt16()
-          $reader.Close()
-          $stream.Close()
-          
-          if ($machine -eq 0x014C) {
-            Write-Host "Detected: 32-bit (x86) EXE"
-            echo "ARCH=x86" >> $env:GITHUB_OUTPUT
-          } elseif ($machine -eq 0x8664) {
-            Write-Host "Detected: 64-bit (x64) EXE"
-            echo "ARCH=x64" >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Host "Unknown architecture: 0x$($machine.ToString('X4')), trying x64"
-            echo "ARCH=x64" >> $env:GITHUB_OUTPUT
-          }
+          Write-Host "rcedit downloaded. Size: $((Get-Item rcedit-x86.exe).Length) bytes"
 
       - name: Patch icon with rcedit
         shell: pwsh
         run: |
           $taskId = "${{ steps.get_task.outputs.TASK_ID }}"
-          $arch = "${{ steps.detect_arch.outputs.ARCH }}"
           $exePath = "tasks/$taskId/app.exe"
           $icoPath = "tasks/$taskId/icon.ico"
           $outPath = "tasks/$taskId/result.exe"
           
-          Write-Host "Using rcedit-$arch.exe"
-          $rceditPath = ".\rcedit-$arch.exe"
-          
           Write-Host "Copying EXE to: $outPath"
           Copy-Item $exePath $outPath -Force
           
-          Write-Host "Running rcedit..."
-          $process = Start-Process -FilePath $rceditPath -ArgumentList "`"$outPath`" --set-icon `"$icoPath`"" -Wait -PassThru -NoNewWindow
+          Write-Host "Running rcedit-x86..."
+          $process = Start-Process -FilePath ".\rcedit-x86.exe" -ArgumentList "`"$outPath`" --set-icon `"$icoPath`"" -Wait -PassThru -NoNewWindow
           
           Write-Host "rcedit exit code: $($process.ExitCode)"
           if ($process.ExitCode -ne 0) {
