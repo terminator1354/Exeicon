@@ -44,6 +44,14 @@ jobs:
           
           Write-Host "EXE size: $((Get-Item $exePath).Length) bytes"
           Write-Host "ICO size: $((Get-Item $icoPath).Length) bytes"
+          
+          # Проверяем, что файл начинается с MZ
+          $bytes = [System.IO.File]::ReadAllBytes($exePath)
+          if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+            Write-Error "File does not start with MZ signature. First bytes: $($bytes[0].ToString('X2')) $($bytes[1].ToString('X2'))"
+            exit 1
+          }
+          Write-Host "File starts with MZ signature - valid PE"
 
       - name: Download rcedit
         shell: pwsh
@@ -52,7 +60,7 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x86.exe" -OutFile "rcedit-x86.exe" -UseBasicParsing
           Write-Host "rcedit downloaded. Size: $((Get-Item rcedit-x86.exe).Length) bytes"
 
-      - name: Patch icon with rcedit
+      - name: Patch icon with rcedit (verbose)
         shell: pwsh
         run: |
           $taskId = "${{ steps.get_task.outputs.TASK_ID }}"
@@ -63,10 +71,32 @@ jobs:
           Write-Host "Copying EXE to: $outPath"
           Copy-Item $exePath $outPath -Force
           
-          Write-Host "Running rcedit-x86..."
-          $process = Start-Process -FilePath ".\rcedit-x86.exe" -ArgumentList "`"$outPath`" --set-icon `"$icoPath`"" -Wait -PassThru -NoNewWindow
+          Write-Host "Verifying copy..."
+          if (-not (Test-Path $outPath)) {
+            Write-Error "Copy failed!"
+            exit 1
+          }
+          Write-Host "Copy size: $((Get-Item $outPath).Length) bytes"
+          
+          Write-Host "Running rcedit-x86 with full path..."
+          $rceditPath = Join-Path $PWD "rcedit-x86.exe"
+          Write-Host "rcedit path: $rceditPath"
+          Write-Host "Target: $outPath"
+          Write-Host "Icon: $icoPath"
+          
+          $process = Start-Process -FilePath $rceditPath -ArgumentList "`"$outPath`" --set-icon `"$icoPath`"" -Wait -PassThru -NoNewWindow -RedirectStandardError "error.txt" -RedirectStandardOutput "output.txt"
           
           Write-Host "rcedit exit code: $($process.ExitCode)"
+          
+          if (Test-Path "error.txt") {
+            Write-Host "STDERR:"
+            Get-Content "error.txt"
+          }
+          if (Test-Path "output.txt") {
+            Write-Host "STDOUT:"
+            Get-Content "output.txt"
+          }
+          
           if ($process.ExitCode -ne 0) {
             Write-Error "rcedit failed with exit code $($process.ExitCode)"
             exit 1
