@@ -1,0 +1,46 @@
+name: Patch EXE Icon
+
+on:
+  repository_dispatch:
+    types: [patch-icon]
+
+jobs:
+  patch:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download rcedit
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile "rcedit-x64.exe"
+
+      - name: Download EXE and ICO from repo
+        shell: pwsh
+        run: |
+          $taskId = "${{ github.event.client_payload.task_id }}"
+          # Файлы уже лежат в папке tasks/$taskId/ после коммита ботом
+
+      - name: Patch icon with rcedit
+        shell: pwsh
+        run: |
+          $taskId = "${{ github.event.client_payload.task_id }}"
+          $exePath = "tasks/$taskId/app.exe"
+          $icoPath = "tasks/$taskId/icon.ico"
+          $outPath = "tasks/$taskId/result.exe"
+          
+          Copy-Item $exePath $outPath
+          .\rcedit-x64.exe $outPath --set-icon $icoPath
+          
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "rcedit failed"
+            exit 1
+          }
+
+      - name: Upload result as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ github.event.client_payload.task_id }}
+          path: tasks/${{ github.event.client_payload.task_id }}/result.exe
+          retention-days: 1
