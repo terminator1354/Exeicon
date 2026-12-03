@@ -23,7 +23,7 @@ jobs:
           echo "TASK_ID=$taskId" >> $env:GITHUB_OUTPUT
           Write-Host "Task ID: $taskId"
 
-      - name: Check files and show first bytes
+      - name: Check files exist
         shell: pwsh
         run: |
           $taskId = "${{ steps.get_task.outputs.TASK_ID }}"
@@ -45,18 +45,12 @@ jobs:
           Write-Host "EXE size: $((Get-Item $exePath).Length) bytes"
           Write-Host "ICO size: $((Get-Item $icoPath).Length) bytes"
           
-          # Показываем первые 16 байт в hex
-          $bytes = [System.IO.File]::ReadAllBytes($exePath)
-          $hex = ($bytes[0..15] | ForEach-Object { $_.ToString("X2") }) -join " "
-          Write-Host "First 16 bytes (hex): $hex"
-          Write-Host "First 16 bytes (ASCII): $([System.Text.Encoding]::ASCII.GetString($bytes[0..15]))"
-
-      - name: Download rcedit
-        shell: pwsh
-        run: |
-          Write-Host "Downloading rcedit-x86.exe..."
-          Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x86.exe" -OutFile "rcedit-x86.exe" -UseBasicParsing
-          Write-Host "rcedit downloaded. Size: $((Get-Item rcedit-x86.exe).Length) bytes"
+          # Проверяем rcedit
+          if (-not (Test-Path "rcedit-x86.exe")) {
+            Write-Error "rcedit-x86.exe not found in repo!"
+            exit 1
+          }
+          Write-Host "rcedit-x86.exe found. Size: $((Get-Item rcedit-x86.exe).Length) bytes"
 
       - name: Patch icon with rcedit
         shell: pwsh
